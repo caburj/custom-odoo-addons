@@ -14,8 +14,18 @@
                             string="Auto Assign with AI"
                             class="btn-link ms-2"
                             icon="fa-magic"
-                            help="Use AI to automatically suggest the most appropriate project"/>
+                            help="Use AI to automatically configure project, assignee, deadline, and priority based on ticket content and SLA"/>
                 </div>
+            </xpath>
+            <xpath expr="//field[@name='stage_id']" position="after">
+                <field name="user_id"
+                       placeholder="AI will suggest based on workload"
+                       options="{'no_create': 1, 'no_open': 1}"/>
+                <field name="date_deadline"
+                       placeholder="AI will set based on SLA"/>
+                <field name="priority"
+                       widget="priority"
+                       placeholder="AI will set based on urgency"/>
             </xpath>
         </field>
     </record>
