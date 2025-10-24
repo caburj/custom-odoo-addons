@@ -31,17 +31,6 @@ class HelpdeskTicketConvertWizard(models.TransientModel):
     date_deadline = fields.Datetime(string='Deadline')
     priority = fields.Selection(TICKET_PRIORITY, string='Priority', default='0')
 
-    def _tool_get_ticket_sla_info(self, ticket_id):
-        ticket = self.env['helpdesk.ticket'].browse(ticket_id)
-        if not ticket.exists():
-            raise ValueError("Ticket not found")
-
-        return {
-            "has_sla": bool(ticket.sla_ids),
-            "sla_deadline": ticket.sla_deadline.isoformat() if ticket.sla_deadline else None,
-            "priority": ticket.priority,
-        }
-
     def _tool_get_project_users_workload(self, project_id):
         project = self.env['project.project'].browse(project_id)
         if not project.exists():
@@ -109,21 +98,22 @@ class HelpdeskTicketConvertWizard(models.TransientModel):
 
         ticket_tags = ", ".join(ticket.tag_ids.mapped('name')) if ticket.tag_ids else "No tags"
 
+        # Get SLA information directly
+        has_sla = bool(ticket.sla_ids)
+        sla_deadline = ticket.sla_deadline.isoformat() if ticket.sla_deadline else None
+        ticket_priority = dict(TICKET_PRIORITY).get(ticket.priority, "Unknown")
+
         # Prepare system and user prompts
         system_prompt = """You are an AI assistant helping to convert support tickets into well-configured project tasks.
-You have access to tools that provide real-time information about SLAs, deadlines, and team workload.
+You have access to a tool that provides real-time information about team workload.
 
-AVAILABLE TOOLS:
-You have access to these tools to help make optimal decisions:
-1. get_ticket_sla_info(ticket_id) - Returns SLA deadline and priority for the ticket
-2. get_project_users_workload(project_id) - Returns user availability and task counts for a project
+AVAILABLE TOOL:
+- get_project_users_workload(project_id) - Returns user availability and task counts for a project
 
 YOUR WORKFLOW:
 1. First, analyze the ticket content to select the most appropriate project
-2. Then, use the available tools to gather additional information:
-   - Call 'get_ticket_sla_info' to check if the ticket has SLA requirements
-   - Call 'get_project_users_workload' with the selected project_id to find the best assignee
-3. Make optimal decisions based on the tool results
+2. Call 'get_project_users_workload' with the selected project_id to find the best assignee
+3. Make optimal decisions based on the provided data and tool results
 
 DECISION PRIORITIES (in order):
 1. SLA compliance - if SLA exists, use its deadline and priority
@@ -139,7 +129,9 @@ TICKET INFORMATION:
 - Subject: {ticket_subject}
 - Description: {ticket_description}
 - Tags: {ticket_tags}
-- Current Priority: {ticket.priority}
+- Current Priority: {ticket_priority} (value: {ticket.priority})
+- Has SLA: {has_sla}
+- SLA Deadline: {sla_deadline if sla_deadline else "No SLA deadline"}
 
 AVAILABLE PROJECTS (pipe-separated table):
 {project_table}
@@ -190,22 +182,6 @@ Return the project ID of the best match, and other required info, with your reas
 
         # Define tools for the LLM
         tools = {
-            "get_ticket_sla_info": (
-                "Get SLA deadline and priority information for a helpdesk ticket",
-                False,  # don't allow end message in this tool
-                make_exec_tool(lambda arguments: self._tool_get_ticket_sla_info(arguments['ticket_id'])),
-                {
-                    "type": "object",
-                    "properties": {
-                        "ticket_id": {
-                            "type": "integer",
-                            "description": "The ID of the helpdesk ticket"
-                        }
-                    },
-                    "required": ["ticket_id"],
-                    "additionalProperties": False
-                }
-            ),
             "get_project_users_workload": (
                 "Get the workload and availability of users for a project",
                 False,
